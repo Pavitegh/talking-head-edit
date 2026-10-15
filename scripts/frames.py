@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Stills and contact sheets, for looking at a video without watching it.
 
-  python3 frames.py sheet  <video> <out.jpg> [--every 1.0] [--cols 6]   # grid of frames
-  python3 frames.py at     <video> <out_dir> 3.2 7.85 12.0 ...          # one still per time
-  python3 frames.py lines  <video> <transcript.txt> <out_dir>           # one still per line
+  $PY frames.py sheet  <video> <out.jpg> [--every 1.0] [--cols 6]   # grid of frames
+  $PY frames.py at     <video> <out_dir> 3.2 7.85 12.0 ...          # one still per time
+  $PY frames.py lines  <video> <transcript.txt> <out_dir>           # one still per line
                                                                         # (storyboard stills)
 """
 import re
@@ -11,7 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-COOL = ["nice", "-n", "15", "taskpolicy", "-b"]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import COOL  # noqa: E402
 
 
 def still(video, t, path, height=720):
@@ -29,7 +30,7 @@ def main():
         dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
                                              "format=duration", "-of", "csv=p=0", video]))
         rows = max(1, -(-int(dur / every) // cols))
-        vf = f"fps=1/{every},scale=-2:300,tile={cols}x{rows}:padding=4"  # no drawtext in this ffmpeg
+        vf = f"fps=1/{every},scale=-2:300,tile={cols}x{rows}:padding=4"  # times printed, not burned in
         subprocess.run(COOL + ["ffmpeg", "-y", "-v", "error", "-i", video, "-vf", vf,
                                "-frames:v", "1", "-q:v", "3", out], check=True)
         print(f"-> {out} ({rows}x{cols}, read left to right; tile k (from 0) is at about "

@@ -1,59 +1,128 @@
 #!/usr/bin/env python3
 """Turn the trimmed clip into the layers the edit needs.
 
-  python3 matte.py <trimmed.mp4> --out layers/ [--quality balanced] [--blur 18]
+  $PY matte.py <trimmed.mp4> --out edit/layers [--engine hybrid|rvm|vision] [--blur 18]
 
 Writes into --out:
-  matte.mp4      white = person (from the Mac's Vision person segmentation)
-  cutout.webm    the person only, transparent background (VP9 + alpha; Chrome and
-                 HyperFrames play it). Put graphics BETWEEN background.mp4 and this.
-  Input must be SDR: run to_sdr.py first on iPhone/HDR footage (this script refuses HDR).
-  background.mp4 the whole frame blurred, with audio. With the sharp cutout.webm laid on
-                 top it reads as portrait mode. --blur 0 = no blur (plain copy).
+  matte.mp4       white = person (the matte actually used)
+  cutout.webm     the person only, transparent background (VP9 + alpha; Chrome and HyperFrames
+                  play it). Graphics go BETWEEN background.mp4 and this.
+  background.mp4  the whole frame blurred, with audio. With the sharp cutout.webm on top it
+                  reads as portrait mode. --blur 0 = plain copy.
+  matte_rvm.mp4, matte_vision.mp4   the raw mattes, reused while the input is unchanged.
 
-The matte is smoothed over 3 frames and its edge softened so hair does not flicker.
+Engines (compared on a real iPhone talking head, 2026-10):
+  hybrid (default)  Robust Video Matting's alpha (keeps flyaway hair and beard edges, steadier
+                    from frame to frame), multiplied by a widened Vision person mask so RVM
+                    cannot pull in dark background objects next to the head. ~17 fps.
+  rvm               RVM alone: finest edges, but can leak background objects that touch the person.
+  vision            macOS Vision person segmentation alone: tight, clips fine hair, no model needed.
+Input must be SDR (to_sdr.py first for iPhone HDR).
 """
 import argparse
 import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-COOL = ["nice", "-n", "15", "taskpolicy", "-b"]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import BIN, COOL, MODELS, is_hdr, run_setup, video_info  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("video")
 ap.add_argument("--out", required=True)
-ap.add_argument("--quality", default="balanced", choices=["fast", "balanced", "accurate"])
+ap.add_argument("--engine", default="hybrid", choices=["hybrid", "rvm", "vision"])
+ap.add_argument("--quality", default="balanced", choices=["fast", "balanced", "accurate"],
+                help="Vision quality level")
+ap.add_argument("--gate", type=int, default=16, help="hybrid: px RVM may reach past the Vision mask")
 ap.add_argument("--blur", type=float, default=18)
 args = ap.parse_args()
 
-trc = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                               "stream=color_transfer", "-of", "default=nw=1:nk=1", args.video], text=True).strip()
-if trc in ("arib-std-b67", "smpte2084"):
-    sys.exit(f"{args.video} is HDR ({trc}). HDR layers make HyperFrames drop the cut-out's alpha.\n"
+video = Path(args.video)
+if is_hdr(video):
+    sys.exit(f"{video} is HDR. HDR layers make HyperFrames drop the cut-out's alpha.\n"
              "Run to_sdr.py on the raw file, cut from that copy, then matte the new trim.")
-
+W, H, FPS, _ = video_info(video)
 out = Path(args.out)
 out.mkdir(parents=True, exist_ok=True)
-binary = HERE / "bin" / "person_matte"
-if not binary.exists():
-    subprocess.run(["bash", str(HERE / "setup.sh")], check=True)
+RVM_MODEL = MODELS / "rvm_mobilenetv3_fp32.onnx"
+if not (BIN / "person_matte").exists() or (args.engine != "vision" and not RVM_MODEL.exists()):
+    run_setup()
+
+
+def fresh(p):
+    return p.exists() and p.stat().st_mtime >= video.stat().st_mtime
+
+
+def vision_matte():
+    p = out / "matte_vision.mp4"
+    if not fresh(p):
+        print("vision matte ...", flush=True)
+        subprocess.run(COOL + [str(BIN / "person_matte"), str(video), str(p), args.quality], check=True)
+    return p
+
+
+def rvm_matte():
+    p = out / "matte_rvm.mp4"
+    if fresh(p):
+        return p
+    import numpy as np
+    import onnxruntime as ort
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = 4                   # CPU was faster than CoreML for this model
+    sess = ort.InferenceSession(str(RVM_MODEL), so, providers=["CPUExecutionProvider"])
+    dr = np.array([min(1.0, max(0.1, 480 / max(W, H)))], np.float32)
+    dec = subprocess.Popen(COOL + ["ffmpeg", "-v", "error", "-i", str(video), "-map", "0:v:0",
+                                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    enc = subprocess.Popen(COOL + ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray",
+                                   "-s", f"{W}x{H}", "-r", FPS, "-i", "-", "-c:v", "libx264",
+                                   "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", str(p)], stdin=subprocess.PIPE)
+    rec = [np.zeros([1, 1, 1, 1], np.float32)] * 4
+    n, size = 0, W * H * 3
+    print("rvm matte ...", flush=True)
+    while True:
+        buf = dec.stdout.read(size)
+        if len(buf) < size:
+            break
+        x = np.frombuffer(buf, np.uint8).reshape(H, W, 3).transpose(2, 0, 1)[None].astype(np.float32) / 255
+        _, pha, *rec = sess.run(None, {"src": x, "r1i": rec[0], "r2i": rec[1], "r3i": rec[2],
+                                       "r4i": rec[3], "downsample_ratio": dr})
+        enc.stdin.write((pha[0, 0] * 255 + 0.5).clip(0, 255).astype(np.uint8).tobytes())
+        n += 1
+        if n % 150 == 0:
+            print(f"  rvm {n} frames", flush=True)
+    enc.stdin.close()
+    if enc.wait() or dec.wait():
+        sys.exit("rvm matte: ffmpeg failed")
+    return p
+
 
 matte = out / "matte.mp4"
-# reuse an existing matte only if it was made from this exact input (a re-trim needs a new one)
-if not matte.exists() or matte.stat().st_mtime < Path(args.video).stat().st_mtime:
-    subprocess.run(COOL + [str(binary), args.video, str(matte), args.quality], check=True)
+ff = COOL + ["ffmpeg", "-y", "-v", "error", "-threads", "4"]
+if args.engine == "vision":
+    subprocess.run(ff + ["-i", str(vision_matte()), "-vf", "format=gray,tmix=frames=3,gblur=sigma=2",
+                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", str(matte)], check=True)
+elif args.engine == "rvm":
+    subprocess.run(["cp", str(rvm_matte()), str(matte)], check=True)
+else:
+    r, v = rvm_matte(), vision_matte()
+    grow = "dilation," * max(1, round(args.gate / 4))   # each pass at 1/4 size = 4 px at full size
+    gate = (f"[1:v]format=gray,scale={W // 4}:{H // 4},{grow}scale={W}:{H},gblur=sigma={args.gate / 2}[g];"
+            "[0:v]format=gray[r];[r][g]blend=all_mode=multiply,format=gray")
+    subprocess.run(ff + ["-i", str(r), "-i", str(v), "-filter_complex", gate, "-c:v", "libx264",
+                         "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", str(matte)], check=True)
 
-soft = "format=gray,tmix=frames=3,gblur=sigma=2"
-ff = COOL + ["ffmpeg", "-y", "-v", "error", "-stats", "-threads", "4", "-i", args.video, "-i", str(matte)]
-subprocess.run(ff + ["-filter_complex", f"[1:v]{soft}[m];[0:v][m]alphamerge,format=yuva420p[o]",
-                     "-map", "[o]", "-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24",
-                     "-row-mt", "1", "-deadline", "good", "-cpu-used", "4",
-                     "-auto-alt-ref", "0", "-colorspace", "bt709", "-color_primaries", "bt709",
-                     "-color_trc", "bt709", str(out / "cutout.webm")], check=True)
+print("cutout + background ...", flush=True)
+ff2 = ff + ["-i", str(video), "-i", str(matte)]
+subprocess.run(ff2 + ["-filter_complex", "[1:v]format=gray[m];[0:v][m]alphamerge,format=yuva420p[o]",
+                      "-map", "[o]", "-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24",
+                      # realtime/8: same picture (SSIM 0.989 vs good/4) at ~6x the speed on E-cores
+                      "-row-mt", "1", "-tile-columns", "2", "-deadline", "realtime", "-cpu-used", "8",
+                      "-auto-alt-ref", "0",
+                      "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                      str(out / "cutout.webm")], check=True)
 bg = f"[0:v]gblur=sigma={args.blur}[o]" if args.blur > 0 else "[0:v]null[o]"
-subprocess.run(ff + ["-filter_complex", bg, "-map", "[o]", "-map", "0:a?", "-c:v", "libx264",
-                     "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "copy", str(out / "background.mp4")],
+subprocess.run(ff2 + ["-filter_complex", bg, "-map", "[o]", "-map", "0:a?", "-c:v", "h264_videotoolbox",
+                      "-q:v", "75", "-profile:v", "high", "-pix_fmt", "yuv420p", "-c:a", "copy",
+                      str(out / "background.mp4")],
                check=True)
-print(f"-> {out}/matte.mp4, cutout.webm, background.mp4")
+print(f"-> {out}/matte.mp4 ({args.engine}), cutout.webm, background.mp4")

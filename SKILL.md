@@ -1,13 +1,13 @@
 ---
 name: talking-head-edit
-description: Edits a raw talking-head recording into a finished short-form video entirely inside Claude Code, with no editing app. Learns the creator's style from their own finished videos and saves it as rules, trims retakes, false starts and pauses from a word-timed local Whisper transcript (cut list approved first, low-res preview, final cut from the original), syncs a separately recorded audio file, builds a line-by-line storyboard from real stills for approval, takes editor-style notes over several rounds, cuts the person out of every frame with the Mac's built-in person segmentation, builds motion graphics, captions, zooms and sound with HyperFrames, renders, checks frames, and writes every correction back into the style rules so the next video starts where this one ended. Use whenever the user wants to edit, cut, trim, caption, storyboard or add motion graphics to a talking-head, vlog, face-cam, reel, short or TikTok recording of themselves, wants retakes or pauses removed, wants their editing style learned, or mentions editing with Claude, HyperFrames, or a raw clip they recorded. Not for Money Bites or Tiny Scientists shorts (own skills) and not for generating AI video from nothing (gemini-media). Takes priority over the HyperFrames skills talking-head-recut, embedded-captions and hyperframes for editing the user's own recording end to end; it uses them as tools inside this workflow.
+description: Edits a raw talking-head recording into a finished short-form video entirely inside Claude Code, with no editing app. Learns the creator's style from their own finished videos and saves it as rules; trims retakes, false starts, fillers and pauses from a local word-timed transcript checked against the audio (cut list approved first, low-res preview, final cut from the original); syncs a separately recorded audio file; cleans and levels the voice; builds a line-by-line storyboard from real stills for approval; takes editor-style notes over several rounds; cuts the person out of every frame with a video matting model; builds motion graphics, captions, zooms and sound with HyperFrames; renders, checks frames and loudness, and writes every correction back into the style rules so the next video starts where this one ended. Use whenever the user wants to edit, cut, trim, caption, storyboard or add motion graphics to a talking-head, vlog, face-cam, reel, short or TikTok recording of themselves, wants retakes or pauses removed, wants their editing style learned, or mentions editing with Claude, HyperFrames, or a raw clip they recorded. Prefer this over general video or caption skills (including HyperFrames' talking-head-recut and embedded-captions) when the job is editing the user's own recording end to end; it uses them as tools inside this workflow. Not for generating video from nothing.
 ---
 
 # Talking-head edit
 
 Turns one raw recording into an edited short the way a human editor would: learn the style,
-trim, storyboard, take notes, build, check, learn. Based on the grosocial.io tutorial
-"How to Edit with Claude", with tested scripts for each mechanical step.
+trim, storyboard, take notes, build, check, learn. Inspired by the grosocial.io tutorial
+"How to Edit with Claude", with tested scripts for every mechanical step.
 
 ## Rules that shape everything
 
@@ -15,24 +15,35 @@ trim, storyboard, take notes, build, check, learn. Based on the grosocial.io tut
 three gates: the cut list (step 2), the storyboard (step 3), and the draft (step 5). Ask
 questions a few at a time, then wait.
 
-**Keep the Mac cool.** One heavy job at a time. Every script already runs at background
-priority (`nice` + `taskpolicy -b`). Before each heavy step, say how long it will take
-(see the timing table). Run long jobs with `run_in_background`. If the user says **pause**
-or **stop**, stop every running job at once (TaskStop / `pkill -f` the script) and say what
-was stopped and how to resume.
+**Keep the computer cool.** One heavy job at a time. Every script runs at low priority on the
+efficiency cores, and video is encoded on Apple's hardware encoder where quality allows. Before
+each heavy step, say how long it will take (timing table). Run long jobs in the background. If
+the user says **pause** or **stop**, stop every running job at once (stop the background task,
+or `pkill -f` the script) and say what was stopped and how to resume. If the user is in a
+hurry, `export TALKING_HEAD_EDIT_SPEED=fast` lets the scripts use the performance cores.
 
 **Original in, original out.** Never edit the raw file. Previews are low-res; every final
 render goes back to the original file (or `trimmed.mp4`, which was cut from the original).
-iPhone footage is HDR (HLG): then the SDR working copy `edit/raw/source_sdr.mov` made by
+iPhone footage is usually HDR (HLG): then the SDR working copy `edit/raw/source_sdr.mov` made by
 `to_sdr.py` counts as the original (step 2.0), and the raw file still stays untouched.
 
-**You cannot watch or listen.** You see stills and read transcripts. Say so in every
-draft message: the user does the final check of motion, timing and sound mix.
+**You cannot watch or listen.** You see stills, transcripts and measurements. Say so in every
+draft message: the user does the final check of motion, timing and sound.
 
 **Real people need real, licensed images.** Never generate a likeness of a real person.
 Use footage or photos the user supplies or that are clearly licensed; ask when unsure.
 Sound effects and music come from the user's own library (`sfx/`, `music/` in the folder) or
 a source they approve. Do not download from random sites.
+
+## Paths
+
+```bash
+S=~/.claude/skills/talking-head-edit/scripts     # the scripts
+PY=~/.talking-head-edit/venv/bin/python          # their Python (made by setup.sh)
+```
+
+Every `.py` script runs as `$PY $S/<script>.py`. Tools live in `~/.talking-head-edit/`; style
+files in `~/.claude/talking-head-edit/styles/`.
 
 ## Folder layout
 
@@ -42,69 +53,73 @@ The user opens one folder in Claude Code. Expected input, then what this skill c
 <project>/
   raw.mp4 (any name)       the untrimmed recording
   audio.wav (optional)     separate recorder audio
-  refs/mine/               5-10 of the user's finished videos
-  refs/others/             1-2 videos by others whose editing they like
+  refs/mine/               5-10 of the user's finished videos (optional)
+  refs/others/             1-2 videos by others whose editing they like (optional)
   sfx/, music/ (optional)  their sound library
   CLAUDE.md                imports the style file + project notes        (step 1)
   edit/
     raw/      source_sdr.mov (HDR only), words.json, transcript.txt, keep.json,
-              preview.mp4, trimmed.mp4                                        (step 2)
+              preview.mp4, readback/, trimmed.mp4                             (step 2)
     refs/     per-video hook.jpg, sheet.jpg, stats.json, summary.md           (step 1)
-    storyboard/  stills/, storyboard.md, storyboard.html                     (step 3)
+    storyboard/  words.json, transcript.txt, stills/, storyboard.md/.html     (step 3)
     layers/   matte.mp4, cutout.webm, background.mp4                         (step 5)
-    comp/     the HyperFrames project                                        (step 5)
+    comp/     the HyperFrames project, captions.*, voice.wav                 (step 5)
     qa/       qa.txt, first.jpg, sheet.jpg                                   (step 5)
     drafts/   draft-01.mp4, draft-02.mp4 ...
 ```
 
-Scripts are in this skill's `scripts/` folder; call them by full path. Python that imports
-Whisper or numpy runs with `~/.instagram-analysis-env/bin/python` (shared env); the rest
-with `python3`.
+## Timing
 
-## Timing on this Mac (M4, background priority)
+Measured on an Apple M4 laptop at the default low priority, for a 13-17 s clip:
 
-| Step | Speed | 40 s clip |
+| Step | Time | Scales as |
 |---|---|---|
-| to_sdr.py (HDR -> SDR ProRes, compiled) | ~8x faster than real time | ~5 s |
-| transcribe.py | ~3x faster than real time, model cached | ~15 s |
-| cut.py --preview / --final (1080x1920) | ~5x faster / ~2x slower than real time | ~10 s / ~1.5 min |
-| matte.py (matte + cutout + blur bg) | ~5.5x slower than real time | ~4 min |
-| refs.py per reference video | ~1x real time, +transcribe if asked | ~1 min each |
-| HyperFrames render, `-q draft -w 2` | measured 2026-10-14: 13.5 s with blurred bg + alpha cut-out + ~20 graphics/captions took 21-26 s (~1.6-2x real time). An HDR-tagged input took 2 min 36 s (11.5x) AND lost the alpha: always SDR first. 3D/heavy graphics slower; record each video's time in the style file | ~1.5 min |
+| to_sdr.py (HDR -> SDR ProRes) | 2 s | ~8x faster than real time |
+| transcribe.py, `--language` given | 4 s | mostly model load; first ever run downloads ~1.6 GB |
+| transcribe.py, language detected first | 18 s | two passes |
+| retakes.py, captions.py, voice.py | under 1 s each | |
+| cut.py --preview / --final | 4 s / 6 s | 2-3x faster than real time |
+| matte.py, hybrid engine | 73 s | ~5.5x slower than real time |
+| HyperFrames render, `-q draft -w 2` | 20-26 s | ~1.6-2x slower than real time; heavy 3D slower |
+
+Record each video's real render time in the style file.
 
 ## Workflow
 
 ### 0. Setup (first time, and whenever something is missing)
 
 ```bash
-bash ~/.claude/skills/talking-head-edit/scripts/setup.sh
+bash ~/.claude/skills/talking-head-edit/scripts/setup.sh                 # required
+bash ~/.claude/skills/talking-head-edit/scripts/setup.sh --with-denoise  # + noise removal
 ```
 
-It checks ffmpeg, Node 22+, mlx-whisper and its model, and compiles the two Mac tools:
-`person_matte` (Vision person segmentation) and `to_sdr` (AVFoundation HDR->SDR tone mapping;
-this Homebrew ffmpeg has no zscale, so ffmpeg alone cannot tone-map HLG properly).
-Tell the user what it installed. If it reports HyperFrames skills missing, ask before
-installing them (HeyGen's open-source HyperFrames, Apache 2.0, renders locally with Chrome +
-FFmpeg). Install them as skills with `npx skills`, NOT also as a plugin with
-`claude plugin install`: doing both loads every HyperFrames skill twice. (Since 2026-10-14
-all 21 are installed as symlinks from `~/.agents/skills`; `npx skills update` keeps them
-current.) If installing fresh, prefer only the ones this workflow needs:
+Needs macOS on Apple Silicon, ffmpeg with libvpx (`brew install ffmpeg`), Node 22+, Xcode
+command line tools, Python 3.10+. It makes `~/.talking-head-edit/` with a venv (mlx-whisper,
+numpy, onnxruntime), downloads the Robust Video Matting model (15 MB, checksum-verified),
+compiles two small Swift tools (`person_matte`: Apple Vision person segmentation; `to_sdr`:
+AVFoundation HDR->SDR tone mapping, since many ffmpeg builds lack zscale), and with
+`--with-denoise` downloads DeepFilterNet's official `deep-filter` binary (checksum-verified).
+Tell the user what it installed.
+
+If it reports HyperFrames skills missing, ask before installing them (HeyGen's open-source
+HyperFrames, Apache 2.0, renders locally with Chrome + FFmpeg). Install as skills, not also as
+a plugin (both at once loads every HyperFrames skill twice), and only the ones this workflow
+uses, since the others claim general "make a video" requests:
 
 ```bash
-cd /tmp && npx -y skills@latest add heygen-com/hyperframes -g -a claude-code -y --copy \
+cd /tmp && npx -y skills@latest add heygen-com/hyperframes -g -a claude-code -y \
   -s hyperframes -s hyperframes-core -s hyperframes-cli -s hyperframes-animation \
-  -s hyperframes-audio -s embedded-captions -s talking-head-recut
+  -s hyperframes-audio -s hyperframes-keyframes -s embedded-captions -s talking-head-recut
 ```
 
-New skills load in the next session. The CLI itself runs through `npx -y hyperframes`
-(no install). Always `export HYPERFRAMES_SKIP_SKILLS=1` before `hyperframes init`, otherwise
-init re-checks GitHub and may install the full skill set.
+New skills load in the next session. The CLI runs through `npx -y hyperframes` (no install).
+Always `export HYPERFRAMES_SKIP_SKILLS=1` before `hyperframes init`, otherwise init re-checks
+GitHub and may install the full skill set.
 
-When building, this skill drives the order of work; the HyperFrames skills are the authority
-on syntax: `hyperframes-core` (composition contract, read before writing HTML),
-`hyperframes-animation` (motion), `hyperframes-audio` (SFX/music mix, ducking),
-`embedded-captions` (caption styles, including captions behind the speaker),
-`talking-head-recut` (overlay card designs: lower-thirds, callouts, quotes, side panels).
+This skill drives the order of work; the HyperFrames skills are the authority on syntax:
+`hyperframes-core` (composition contract, read before writing HTML), `hyperframes-animation`
+and `hyperframes-keyframes` (motion, punch-ins), `hyperframes-audio` (SFX/music mix, ducking),
+`embedded-captions` (caption styles), `talking-head-recut` (lower-thirds, callouts, side panels).
 Read `references/hyperframes-layers.md` for how this skill stacks the layers.
 
 ### 1. Learn the style
@@ -113,17 +128,17 @@ Read `references/hyperframes-layers.md` for how this skill stacks the layers.
    user/channel, reuse it, show its key rules in five lines, and ask if anything changed.
 2. **No references yet** (first video): say so, ask the few style questions that matter
    (highlight colour, background blur, graphics vs. captions only, music/SFX), and write a
-   *starter* style file with every untested rule marked (guess). Skip refs.py. The notes
-   rounds then fill in the real style. Otherwise measure the references:
+   *starter* style file with every untested rule marked (guess). Skip refs.py; the notes
+   rounds fill in the real style. Otherwise measure the references:
    ```bash
-   python3 ~/.claude/skills/talking-head-edit/scripts/refs.py refs --out edit/refs --transcribe
+   $PY $S/refs.py refs --out edit/refs --transcribe
    ```
-   Then **look** at every `hook.jpg` and `sheet.jpg` (read them as images) and `summary.md`.
-   Note: how they cut (avg shot length, jump cuts, punch-in zooms), caption position, size,
-   font feel, case, highlight colour, words per caption, brand colours, what appears on
-   screen and when (b-roll, screenshots, cards, emoji, 3D), how the first 2 seconds hook,
-   pace (words/min), framing (does the shot stay 9:16? empty space around the speaker?).
-   Separate the user's own habits (`refs/mine`) from things they admire (`refs/others`).
+   Then **look** at every `hook.jpg` and `sheet.jpg` and read `summary.md`. Note: how they cut
+   (avg shot length, jump cuts, punch-in zooms), caption position, size, font feel, case,
+   highlight colour, words per caption, brand colours, what appears on screen and when (b-roll,
+   screenshots, cards, emoji, 3D), how the first 2 seconds hook, pace (words/min), framing
+   (does the shot stay 9:16? empty space around the speaker?). Separate the user's own habits
+   (`refs/mine`) from things they admire (`refs/others`).
 3. Write the style file from `references/style-template.md` to
    `~/.claude/talking-head-edit/styles/<channel>.md`, and a project `CLAUDE.md` that imports it:
    ```markdown
@@ -133,7 +148,8 @@ Read `references/hyperframes-layers.md` for how this skill stacks the layers.
    - Raw file: raw.mp4 ...
    ```
    Every rule cites what it was seen in (e.g. "captions lower third, yellow keyword — seen in
-   all 7 of mine"). Mark guesses as guesses.
+   all 7 of mine"). Mark guesses as guesses. Record the speaker's language and the confirmed
+   spelling of their name and brand.
 
 ### 2. Trim first (gate 1)
 
@@ -142,89 +158,122 @@ Read `references/hyperframes-layers.md` for how this skill stacks the layers.
    shows a sharp background and no graphics behind the speaker (snapshots still look fine,
    so this is easy to miss), and it renders ~6x slower. Make an SDR working copy:
    ```bash
-   python3 ~/.claude/skills/talking-head-edit/scripts/to_sdr.py raw.MOV edit/raw/source_sdr.mov
+   $PY $S/to_sdr.py raw.MOV edit/raw/source_sdr.mov
    ```
    It prints `SDR ... use raw.MOV` when nothing is needed. If it converted, use
-   `edit/raw/source_sdr.mov` as `<raw>` for every `cut.py` call below (`--final` refuses HDR,
-   `matte.py` refuses HDR). Transcribing the raw file is fine either way (same audio).
-   Tell the user in one line: the edit is SDR, as most viewers see it on Instagram/TikTok.
+   `edit/raw/source_sdr.mov` as `<raw>` for every `cut.py` call below (`--final` and `matte.py`
+   refuse HDR). Tell the user in one line: the edit is SDR, as most viewers see it on
+   Instagram/TikTok.
 1. If there is a separate recorder file, sync it and use it as the audio:
    ```bash
-   ~/.instagram-analysis-env/bin/python ~/.claude/skills/talking-head-edit/scripts/sync_audio.py raw.mp4 audio.wav edit/raw/synced.wav
+   $PY $S/sync_audio.py <raw> audio.wav edit/raw/synced.wav
    ```
    Confidence under ~5 means the match is doubtful: say so.
-2. Transcribe with word timings:
+2. Transcribe (pass `--language` once it is known; it saves a pass):
    ```bash
-   ~/.instagram-analysis-env/bin/python ~/.claude/skills/talking-head-edit/scripts/transcribe.py raw.mp4 --out edit/raw
+   $PY $S/transcribe.py <raw> --out edit/raw --language en
    ```
-3. Read `transcript.txt`. Whisper misspells names (it wrote "Simranji" for "Simranjeet"):
-   ask the user to confirm every proper name, and use the confirmed spelling in captions and
-   name cards, never Whisper's. (`words.json` keys are `w`, `s`, `e`.)
-   For every line said more than once keep the **last complete take**.
-   Cut false starts, fillers that break a sentence ("um", "so yeah", restarts) and long
-   pauses. Use `words.json` for exact boundaries: `from` = first kept word's start,
-   `to` = last kept word's end. Write `edit/raw/keep.json` (format in `cut.py`'s header),
-   with anything you are unsure about in `"unsure"`.
-4. Show the cut list (`--plan`) and **wait for approval**:
+   For English it prompts Whisper to keep fillers and false starts, and it moves word edges
+   that Whisper placed in silence onto the actual speech. `transcript.txt` also marks
+   `~ sound 0.3s at 7.20 (not in transcript) ~` where the audio has speech-level sound that
+   Whisper left out: often an "um", a false start, a breath or a dropped word. Treat those as
+   candidates to cut, and listen-check them in the preview.
+3. Find retakes, then decide:
    ```bash
-   python3 ~/.claude/skills/talking-head-edit/scripts/cut.py raw.mp4 edit/raw/keep.json --words edit/raw/words.json --plan
+   $PY $S/retakes.py edit/raw/words.json
    ```
-5. Make the preview (add `--audio edit/raw/synced.wav` if synced), then re-transcribe it
-   and read it back as a conversation: no stray words between sentences, starts on the first
-   real word, ends right after the last word. Fix keep.json and repeat until clean.
+   It lists restarts (the same run of words starting again) with the earlier attempt to cut.
+   Read `transcript.txt` too: keep the **last complete take** of every line, and cut false
+   starts, fillers that break a sentence ("um", "so yeah", restarts) and long pauses.
+   Whisper misspells names: ask the user to confirm every proper name (the style file may
+   already have it) and use the confirmed spelling in captions and name cards.
+   Write `edit/raw/keep.json` with `from` = first kept word's start and `to` = last kept
+   word's end (`words.json` keys: `w`, `s`, `e`), and anything you are unsure about in
+   `"unsure"` (format in `cut.py`'s header).
+4. Show the cut list and **wait for approval**:
    ```bash
-   python3 .../cut.py raw.mp4 edit/raw/keep.json --preview edit/raw/preview.mp4
-   ~/.instagram-analysis-env/bin/python .../transcribe.py edit/raw/preview.mp4 --out edit/raw/readback
+   $PY $S/cut.py <raw> edit/raw/keep.json --plan
    ```
-   Send the preview (SendUserFile) and ask the user to watch once and listen for stray words.
-6. On approval: `cut.py ... --final edit/raw/trimmed.mp4` (from the original file).
+   Cut points are snapped to the audio: an edge moves outward while the speech carries on (a
+   trailing "s", a word Whisper ended early) but never into a neighbouring word that is cut.
+5. Make the preview (add `--audio edit/raw/synced.wav` if synced), then transcribe it and read
+   it back as a conversation: no stray words between sentences, starts on the first real word,
+   ends right after the last word.
+   ```bash
+   $PY $S/cut.py <raw> edit/raw/keep.json --preview edit/raw/preview.mp4
+   $PY $S/transcribe.py edit/raw/preview.mp4 --out edit/raw/readback --language en
+   ```
+   The read-back prints a note when there is more than 0.3 s before the first word or 0.5 s
+   after the last (usually a breath, which loudness alone cannot tell from a soft consonant, so
+   cut.py leaves it in rather than risk clipping a word). Tighten that piece's `from`/`to` in
+   keep.json and repeat until clean. Send the preview and ask the user to watch once and
+   listen for stray words and breaths.
+6. On approval: `$PY $S/cut.py <raw> edit/raw/keep.json --final edit/raw/trimmed.mp4`.
 
 ### 3. Storyboard, not an edit (gate 2)
 
-If the user brings an already trimmed clip, skip step 2 and **do not trim it**: transcribe
-`--out edit/raw` and use the clip as `trimmed.mp4`.
+If the user brings an already trimmed clip, skip step 2 and **do not trim it**: transcribe it
+and use it as `trimmed.mp4`.
 
-1. Stills for every line of the trimmed transcript:
+1. Transcript and stills for every line of the trimmed clip:
    ```bash
-   ~/.instagram-analysis-env/bin/python .../transcribe.py edit/raw/trimmed.mp4 --out edit/storyboard
-   python3 .../frames.py lines edit/raw/trimmed.mp4 edit/storyboard/transcript.txt edit/storyboard/stills
+   $PY $S/transcribe.py edit/raw/trimmed.mp4 --out edit/storyboard --language en
+   $PY $S/frames.py lines edit/raw/trimmed.mp4 edit/storyboard/transcript.txt edit/storyboard/stills
    ```
 2. **Ask your questions first**, a few at a time (the goal, the one thing viewers must
    remember, CTA, any footage/screenshots/logos they have, music mood, things to avoid).
 3. Build the storyboard per `references/storyboard.md`: one row per beat (split long lines
    into beats at the words where something changes on screen, and grab their stills with
-   `frames.py at`) with the real still,
-   a mock of exactly what is on screen (zoom, caption with the exact words, graphic, b-roll,
-   3D element), and the sound effect. Every visual must match the words said at that moment.
-   Keep the shape it was shot in (usually 9:16) and use the empty space around the speaker.
-4. Write `storyboard.md` and `storyboard.html`, open the html (`open edit/storyboard/storyboard.html`),
-   and **wait for approval**.
+   `frames.py at`) with the real still, a mock of exactly what is on screen (zoom, caption
+   with the exact words, graphic, b-roll, 3D element), and the sound effect. Every visual must
+   match the words said at that moment. Keep the shape it was shot in (usually 9:16) and use
+   the empty space around the speaker.
+4. Write `storyboard.md` and `storyboard.html`, open the html, and **wait for approval**.
 
 ### 4. Notes rounds
 
 Treat notes like an editor would: apply each one, say what changed, update the storyboard
 (or the draft, in step 5), and send it back. Expect about three rounds. See
-`references/notes.md` for how to turn vague notes ("looks cheap", "flat") into concrete
-changes, and for links to reference videos (look at their frames with refs.py on a
-downloaded copy only if the user provides the file or approves the download).
+`references/notes.md` for turning vague notes ("looks cheap", "flat") into concrete changes.
+Look at a reference video's frames with refs.py only if the user provides the file or
+approves the download.
 
-Every note that is a taste preference, not a one-off fix, gets added to the style file's
-**Corrections** section right away (with today's date), so it is not lost if the session ends.
+Every note that is a taste preference, not a one-off fix, goes into the style file's
+**Corrections** section right away (dated), so it is not lost if the session ends.
 
 ### 5. Build, check, draft (gate 3), learn
 
 On "approved, edit it":
 
-1. Say the plan and time for each heavy step, then run them one at a time:
+1. Say the plan and the time for each heavy step, then run them one at a time.
+   **Cut-out layers:**
    ```bash
-   python3 .../matte.py edit/raw/trimmed.mp4 --out edit/layers --blur 18   # --blur 0 if no portrait blur
+   $PY $S/matte.py edit/raw/trimmed.mp4 --out edit/layers --blur 18   # --blur 0: no portrait blur
    ```
-   (Refuses HDR input; re-makes matte.mp4 whenever trimmed.mp4 is newer than it.)
-   Look at a few frames of `matte.mp4` (frames.py at ...) to confirm the person is white and
-   the background black; if the matte misses the person (hands, hair, props), try
-   `--quality accurate` or keep those shots uncut-out.
+   The default `hybrid` engine uses Robust Video Matting (keeps flyaway hair and beard edges,
+   steadier frame to frame) limited to a widened Apple Vision person mask (so dark objects
+   next to the head do not leak in). `--engine vision` is the tight, model-free fallback.
+   Look at a few frames of `matte.mp4` (`frames.py at`): the person white, the background
+   black. If it misses hands, hair or props, try `--engine rvm` or `--gate 32`, or keep those
+   shots without the cut-out.
+   **Voice:**
+   ```bash
+   $PY $S/voice.py edit/raw/trimmed.mp4 edit/comp/voice.wav             # add --denoise for noisy rooms
+   ```
+   Levels the voice to -14 LUFS (true peak under -1.5) as stereo. Offer `--denoise` when the
+   room is noisy (hum, fan, traffic), and ask the user to listen for a processed sound
+   (then `--strength 12`, or drop it).
+   **Captions** (use the confirmed spellings):
+   ```bash
+   $PY $S/captions.py edit/storyboard/words.json --out edit/comp --fix "Misheard=Right"
+   ```
+   It prints every caption with its highlighted word in brackets. Match the style file
+   (words per caption via `--max-words`, case, highlight), edit `captions.json` where the
+   storyboard differs (regroup, move a highlight, `"skip": true` under a name card), and
+   re-render it with `$PY $S/captions.py edit/comp/captions.json --out edit/comp`.
 2. Build the HyperFrames composition in `edit/comp/` following `references/hyperframes-layers.md`
    and `hyperframes-core`. Use the style file's fonts, colours, caption rules and zoom habits.
+   Every `<video>` gets `muted data-volume="0"`; the voice is the one `<audio>`.
    Lint (0 errors; the `nested_structure_needs_subcomposition` and `timeline_track_too_dense`
    warnings only affect Studio's timeline view and are fine here). Then check the layout with
    snapshots at the moment each graphic is fully in and mid-motion, before rendering:
@@ -237,16 +286,18 @@ On "approved, edit it":
    `edit/drafts/draft-NN.mp4` (commands in hyperframes-layers.md).
 3. Check before sending:
    ```bash
-   python3 .../qa.py edit/drafts/draft-NN.mp4 --out edit/qa
+   $PY $S/qa.py edit/drafts/draft-NN.mp4 --out edit/qa
    ```
-   Then **look** at `first.jpg`, `sheet.jpg` and stills (`frames.py at`) taken from the
-   **rendered draft** at every graphic's start time. If the background is sharp when it should
-   be blurred, or the graphics behind the speaker are missing, the cut-out lost its alpha:
-   check `ffprobe ... color_transfer` on the layers (HDR?) and the render log for
-   "HDR auto-promotion"; it must say "No HDR sources detected". Also check:
-   the face is never covered, captions are readable and spelled right, no black edges,
-   the first frame is the video itself (not black, not a title card unless the style says
-   so), loudness near -14 LUFS. Fix and re-render anything that fails.
+   It reports black frames and edges, a black first frame, HDR output, audio/video length
+   mismatch, loudness and true peak, long silences. Then **look** at `first.jpg`, `sheet.jpg`
+   and stills (`frames.py at`) taken from the **rendered draft** at every graphic's start time.
+   If the background is sharp when it should be blurred, or the graphics behind the speaker
+   are missing, the cut-out lost its alpha: check the layers for HDR and the render log for
+   "HDR auto-promotion"; it must say "No HDR sources detected". If loudness is ~3 dB over
+   target, the voice was mono or a video was not at `data-volume="0"`. Also check: the face is
+   never covered, captions are readable and spelled right, no black edges, the first frame is
+   the video itself (not black, not a title card unless the style says so). Fix and re-render
+   anything that fails.
 4. Send the draft with: what you checked, anything you know is still wrong, and the reminder
    that you cannot watch motion or hear the mix.
 5. Notes → re-render (step 4 loop) until the user approves.
@@ -258,5 +309,6 @@ On "approved, edit it":
 
 - Watch the video in motion or hear the sound mix: the final check is the user's.
 - Make up likenesses of real people, or use unlicensed images, music or clips.
-- Separate two people in frame: Mac person segmentation treats everyone as one mask.
-- Do frame-perfect hair: the Vision mask is soft at the edges; busy backgrounds show it more.
+- Separate two people in frame: both mattes treat everyone as one foreground.
+- Tell a breath from a soft consonant by loudness: leading breaths are left in for the
+  read-back to catch rather than risk clipping a word.

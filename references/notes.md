@@ -1,16 +1,16 @@
 # Taking notes like an editor
 
 Users give notes in plain words. Turn each into a concrete change, apply it, and say what
-you changed in one line. Real notes from the tutorial this skill is based on, with how to act:
+you changed in one line. Typical notes and how to act on them:
 
-| Note | Concrete change |
+| Kind of note | Concrete change |
 |---|---|
-| "The colours look like Claude's brand. Use mine: white and my yellow, so it stands out on my green wall." | Replace palette with the user's hex values; check contrast against the wall colour in the stills; add to style file. |
-| "These cards look flat, like they were slapped on. Give them depth and a shadow, and show video playing in them, not text." | Add perspective tilt + soft drop shadow + slight scale-in; put a muted video clip inside the card instead of text. |
-| "Blur my background a little so I stand out, like portrait mode." | `matte.py --blur 12-20` and use background.mp4 + cutout.webm. |
-| "The film strips don't look nice. Show the frames another way. And what is the avocado doing? Give him a job." | Drop the element type; propose 2 alternatives in the storyboard; give every mascot/object an action tied to the line being said. |
-| "Take the type style from this video: [link]. Use it in one or two places, don't overdo it." | Look at frames of that video (ask before downloading); match weight/case/spacing; use it on max 2 rows and mark them. |
-| "Cut the part from 'it's crazy that' to 'everything is possible' and join the ending straight after." | Find both phrases in words.json, remove that span in keep.json, re-cut from the original, re-read back. |
+| The colours feel like someone else's brand; use mine | Replace the palette with the user's hex values; check contrast against their background (wall colour) in the stills; add to the style file. |
+| Cards look flat or pasted on | Add depth: slight perspective tilt, soft drop shadow, a short scale-in; show real footage or a screenshot playing inside the card instead of text. |
+| Make me stand out from the background | `matte.py --blur 12-20` and use background.mp4 + cutout.webm (portrait-mode look). |
+| An element looks cheap, or an object or mascot has no purpose | Drop that element type and propose two alternatives in the storyboard; give every object an action tied to the words being said. |
+| Use the type style from this reference video, sparingly | Look at frames of that video (ask before downloading it); match weight, case and spacing; use it in at most two rows and mark them. |
+| Remove the part from one phrase to another | Find both phrases in words.json, remove that span from keep.json, re-cut from the original, read it back. |
 
 ## Habits
 

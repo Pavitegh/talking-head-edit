@@ -2,9 +2,10 @@
 // segmentation. Output is a black/white video the same size and timing as the input:
 // white = person. matte.py turns it into a cut-out (alpha) or a portrait-mode blur.
 //
-//   bin/person_matte <in.mp4> <matte.mp4> [fast|balanced|accurate]
+//   person_matte <in.mp4> <matte.mp4> [fast|balanced|accurate]
 //
-// Compile once with setup.sh. Input must have no rotation metadata (cut.py output is fine).
+// setup.sh compiles this to ~/.talking-head-edit/bin/person_matte.
+// Input must have no rotation metadata (cut.py output is fine).
 import AVFoundation
 import CoreImage
 import Foundation

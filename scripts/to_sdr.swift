@@ -1,8 +1,8 @@
 // HDR (HLG / PQ) -> SDR Rec.709 with Apple's own tone mapping (the same conversion Photos
 // uses when it exports HDR as SDR). Output is ProRes 422 + LPCM, so nothing is lost before
-// the cut. Compiled by setup.sh into bin/to_sdr; called by to_sdr.py.
+// the cut. Compiled by setup.sh into ~/.talking-head-edit/bin/to_sdr; called by to_sdr.py.
 //
-//   bin/to_sdr <in.mov> <out.mov>
+//   to_sdr <in.mov> <out.mov>
 import AVFoundation
 
 let args = CommandLine.arguments

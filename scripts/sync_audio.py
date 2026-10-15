@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Line up a separately recorded audio file with the camera's sound.
 
-  ~/.instagram-analysis-env/bin/python sync_audio.py <camera video> <recorder audio> <synced.wav>
+  $PY sync_audio.py <camera video> <recorder audio> <synced.wav>
 
 Finds the offset by cross-correlating the first 90 s of both (8 kHz mono), then writes
 the recorder audio shifted and trimmed to the video's length. Pass synced.wav to

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure reference videos so the style rules rest on evidence, not guesses.
 
-  python3 refs.py <folder of reference videos> --out edit/refs [--transcribe]
+  $PY refs.py <folder of reference videos> --out edit/refs [--transcribe]
 
 Per video, into --out/<name>/:
   hook.jpg    first 6 s, a frame every 0.5 s (how the video opens), 6 per row
@@ -14,11 +14,12 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-COOL = ["nice", "-n", "15", "taskpolicy", "-b"]
-WHISPER_PY = Path.home() / ".instagram-analysis-env/bin/python"
+sys.path.insert(0, str(HERE))
+from common import COOL, PY  # noqa: E402
 EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 
 ap = argparse.ArgumentParser()
@@ -64,8 +65,8 @@ for v in sorted(p for p in Path(args.folder).rglob("*") if p.suffix.lower() in E
     sheet(v, d / "hook.jpg", 0.5, length=min(6, dur))
     sheet(v, d / "sheet.jpg", 2.0)
     wpm = None
-    if args.transcribe and WHISPER_PY.exists():
-        subprocess.run([str(WHISPER_PY), str(HERE / "transcribe.py"), str(v), "--out", str(d)],
+    if args.transcribe:
+        subprocess.run([str(PY), str(HERE / "transcribe.py"), str(v), "--out", str(d)],
                        capture_output=True)
         wj = d / "words.json"
         if wj.exists():

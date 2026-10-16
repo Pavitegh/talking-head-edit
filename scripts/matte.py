@@ -35,6 +35,12 @@ ap.add_argument("--quality", default="balanced", choices=["fast", "balanced", "a
                 help="Vision quality level")
 ap.add_argument("--gate", type=int, default=16, help="hybrid: px RVM may reach past the Vision mask")
 ap.add_argument("--blur", type=float, default=18)
+ap.add_argument("--decontaminate", action="store_true",
+                help="colour the cut-out's edges with RVM's foreground estimate instead of the original pixels, so "
+                     "no tint of the old room survives around hair (use when the background is replaced)")
+ap.add_argument("--choke", type=int, default=0,
+                help="pull the cut-out edge in by about N px and soften it: removes the light halo of the old "
+                     "room around hair when the background is replaced (2-3 is typical; 0 keeps every hair)")
 args = ap.parse_args()
 
 video = Path(args.video)
@@ -62,8 +68,8 @@ def vision_matte():
 
 
 def rvm_matte():
-    p = out / "matte_rvm.mp4"
-    if fresh(p):
+    p, fp = out / "matte_rvm.mp4", out / "fgr_rvm.mp4"
+    if fresh(p) and (fresh(fp) or not args.decontaminate):
         return p
     import numpy as np
     import onnxruntime as ort
@@ -76,6 +82,9 @@ def rvm_matte():
     enc = subprocess.Popen(COOL + ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray",
                                    "-s", f"{W}x{H}", "-r", FPS, "-i", "-", "-c:v", "libx264",
                                    "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", str(p)], stdin=subprocess.PIPE)
+    fenc = subprocess.Popen(COOL + ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                                    "-s", f"{W}x{H}", "-r", FPS, "-i", "-", "-c:v", "libx264", "-preset", "veryfast",
+                                    "-crf", "14", "-pix_fmt", "yuv420p", str(fp)], stdin=subprocess.PIPE) if args.decontaminate else None
     rec = [np.zeros([1, 1, 1, 1], np.float32)] * 4
     n, size = 0, W * H * 3
     print("rvm matte ...", flush=True)
@@ -84,13 +93,18 @@ def rvm_matte():
         if len(buf) < size:
             break
         x = np.frombuffer(buf, np.uint8).reshape(H, W, 3).transpose(2, 0, 1)[None].astype(np.float32) / 255
-        _, pha, *rec = sess.run(None, {"src": x, "r1i": rec[0], "r2i": rec[1], "r3i": rec[2],
+        fgr, pha, *rec = sess.run(None, {"src": x, "r1i": rec[0], "r2i": rec[1], "r3i": rec[2],
                                        "r4i": rec[3], "downsample_ratio": dr})
         enc.stdin.write((pha[0, 0] * 255 + 0.5).clip(0, 255).astype(np.uint8).tobytes())
+        if fenc:
+            fenc.stdin.write((fgr[0].transpose(1, 2, 0) * 255 + 0.5).clip(0, 255).astype(np.uint8).tobytes())
         n += 1
         if n % 150 == 0:
             print(f"  rvm {n} frames", flush=True)
     enc.stdin.close()
+    if fenc:
+        fenc.stdin.close()
+        fenc.wait()
     if enc.wait() or dec.wait():
         sys.exit("rvm matte: ffmpeg failed")
     return p
@@ -113,7 +127,10 @@ else:
 
 print("cutout + background ...", flush=True)
 ff2 = ff + ["-i", str(video), "-i", str(matte)]
-subprocess.run(ff2 + ["-filter_complex", "[1:v]format=gray[m];[0:v][m]alphamerge,format=yuva420p[o]",
+colour = out / "fgr_rvm.mp4" if args.decontaminate and args.engine != "vision" else video
+ffc = ff + ["-i", str(colour), "-i", str(matte)]
+edge = "format=gray" + (",erosion" * args.choke + f",gblur=sigma={0.6 + 0.4 * args.choke}" if args.choke else "")
+subprocess.run(ffc + ["-filter_complex", f"[1:v]{edge}[m];[0:v][m]alphamerge,format=yuva420p[o]",
                       "-map", "[o]", "-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24",
                       # realtime/8: same picture (SSIM 0.989 vs good/4) at ~6x the speed on E-cores
                       "-row-mt", "1", "-tile-columns", "2", "-deadline", "realtime", "-cpu-used", "8",

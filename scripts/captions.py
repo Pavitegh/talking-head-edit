@@ -2,17 +2,20 @@
 """Caption chunks for the composition, timed from words.json (captions are never retyped).
 
   $PY captions.py <words.json> --out edit/comp [--max-words 3] [--max-chars 16] [--gap 0.3]
-                  [--fix "Jon=John"] [--case upper|asis] [--highlight auto|none]
+                  [--fix "Jon=John"] [--case upper|asis] [--highlight auto|none] [--size 1080x1920]
   $PY captions.py edit/comp/captions.json --out edit/comp     # re-render after editing the json
 
 Writes into --out:
   captions.json  [{"id", "start", "end", "words": [...], "highlight": i or null, "skip": false}]
                  Edit this to regroup, change the highlighted word, or set "skip": true where a
                  name card or graphic replaces the caption; then re-render from it.
-  captions.html  one <div class="clip cap"> per caption (data-start / data-duration / track),
-                 the highlighted word wrapped in <span class="k">. Paste inside the root.
-  captions.js    one GSAP pop-in line per caption for the paused timeline `tl`.
-Style .cap / .cap-in / .k in the composition's CSS from the style file.
+  compositions/captions.html
+                 the captions scene: one <div class="clip cap"> per caption, the highlighted
+                 word wrapped in <span class="k">, and its own paused timeline with one pop-in
+                 per caption. Mount it in index.html with the host line this prints
+                 (data-track-kind="captions", so Studio shows them as one captions track).
+Style .cap / .cap-in / .k in that file's <style> block from the style file. A re-run keeps the
+<style> block already in the file and rewrites only the captions and their timeline.
 
 Chunks break at --max-words, --max-chars, sentence punctuation, and pauses over --gap s.
 Each caption ends at the next caption's start or 0.35 s after its last word, whichever is first.
@@ -20,6 +23,7 @@ Each caption ends at the next caption's start or 0.35 s after its last word, whi
 """
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 
@@ -36,11 +40,13 @@ ap.add_argument("--gap", type=float, default=0.3)
 ap.add_argument("--fix", action="append", default=[], help="Wrong=Right, may repeat")
 ap.add_argument("--case", default="upper", choices=["upper", "asis"])
 ap.add_argument("--highlight", default="auto", choices=["auto", "none"])
-ap.add_argument("--track", type=int, default=5)
+ap.add_argument("--size", default="1080x1920", help="canvas WxH, the root's data-width/height")
+ap.add_argument("--track", type=int, default=5, help="Studio lane of the captions host")
 ap.add_argument("--tail", type=float, default=0.35)
 args = ap.parse_args()
 out = Path(args.out)
-out.mkdir(parents=True, exist_ok=True)
+(out / "compositions").mkdir(parents=True, exist_ok=True)
+W, H = (int(v) for v in args.size.lower().split("x"))
 
 
 def display(w):
@@ -88,24 +94,54 @@ else:
             end = min(end, caps[n + 1]["start"])
         c["end"] = round(max(end, c["start"] + 0.25), 3)
 
+# Starter look; the style file's fonts and colours replace it. Portrait captions sit about
+# 600-700 px from the bottom, inside the band platform UI leaves free (HyperFrames captions.md).
+STYLE = f"""<style>
+    #root {{ position: absolute; inset: 0; }}
+    .cap {{ position: absolute; left: 0; right: 0; bottom: {620 if H > W else 100}px; text-align: center; }}
+    .cap-in {{ display: inline-block; font-family: "Montserrat"; font-weight: 900; font-size: 76px;
+              line-height: 1.05; color: #ffffff; text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45); }}
+    .k {{ color: #ffd60a; }}
+  </style>"""
+scene = out / "compositions" / "captions.html"
+if scene.exists():
+    kept = re.search(r"<style>.*?</style>", scene.read_text(), re.S)
+    STYLE = kept.group(0) if kept else STYLE
+
 html, js = [], []
 for c in caps:
     if c.get("skip"):
         continue
     spans = " ".join(f'<span class="k">{display(w["w"])}</span>' if k == c.get("highlight")
                      else f"<span>{display(w['w'])}</span>" for k, w in enumerate(c["words"]))
-    html.append(f'<div id="{c["id"]}" class="clip cap" data-start="{c["start"]:.2f}" '
-                f'data-duration="{c["end"] - c["start"]:.2f}" data-track-index="{args.track}">'
+    html.append(f'    <div id="{c["id"]}" class="clip cap" data-start="{c["start"]:.2f}" '
+                f'data-duration="{c["end"] - c["start"]:.2f}" data-track-index="0">'
                 f'<div class="cap-in">{spans}</div></div>')
-    js.append(f'tl.fromTo("#{c["id"]} .cap-in", {{scale: 0.85, opacity: 0}}, '
+    js.append(f'    tl.fromTo("#{c["id"]} .cap-in", {{scale: 0.85, opacity: 0}}, '
               f'{{scale: 1, opacity: 1, duration: 0.12, ease: "back.out(2)"}}, {c["start"]:.2f});')
 
+scene.write_text(f"""<template>
+  {STYLE}
+  <div id="root" data-composition-id="captions" data-width="{W}" data-height="{H}">
+{chr(10).join(html)}
+  </div>
+  <script>
+    const tl = gsap.timeline({{ paused: true }});
+{chr(10).join(js)}
+    window.__timelines["captions"] = tl;
+  </script>
+</template>
+""")
 (out / "captions.json").write_text(json.dumps({"captions": caps}, ensure_ascii=False, indent=1))
-(out / "captions.html").write_text("\n".join(html) + "\n")
-(out / "captions.js").write_text("\n".join(js) + "\n")
 for c in caps:
     words = [display(w["w"]) for w in c["words"]]
     if c.get("highlight") is not None:
         words[c["highlight"]] = f"[{words[c['highlight']]}]"
     print(f"{c['id']} {c['start']:6.2f}-{c['end']:6.2f}  {' '.join(words)}{'  (skip)' if c.get('skip') else ''}")
-print(f"-> {out}/captions.json, captions.html, captions.js ({sum(not c.get('skip') for c in caps)} captions)")
+dur = math.ceil(max([c["end"] for c in caps] or [1]) * 10) / 10
+print(f"-> {out}/captions.json, compositions/captions.html "
+      f"({sum(not c.get('skip') for c in caps)} captions)")
+print("host for index.html (set data-duration to the root's):")
+print(f'  <div id="captions" data-composition-id="captions" data-composition-src="compositions/captions.html" '
+      f'data-start="0" data-duration="{dur}" data-track-index="{args.track}" data-track-kind="captions" '
+      f'data-width="{W}" data-height="{H}" style="z-index:4"></div>')

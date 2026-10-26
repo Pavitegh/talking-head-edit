@@ -30,9 +30,10 @@ user's videos, not like a generic template. Number the rows so notes can say "ro
 Rows are beats, not just transcript lines: split a long line where something changes on
 screen (a zoom, a graphic entering), and pull those stills with `frames.py at`.
 
-Place things where they can live in the final video: nothing in the top ~12% or bottom ~20%
-(platform UI), captions above where the hands move (look at the stills), and graphics in the
-empty space around the speaker. Label anything that sits behind the speaker ("behind head")
+Place things where they can live in the final video: words only between y 168 and 1330 of
+1080x1920 (platform UI covers the top and everything below; see hyperframes-layers.md),
+captions above where the hands move (look at the stills), and graphics in the empty space
+around the speaker. Label anything that sits behind the speaker ("behind head")
 and say in the row how it enters (e.g. "rises from behind the head").
 
 Before sending, check every row: do the caption words equal the words said in that line?

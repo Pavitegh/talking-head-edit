@@ -38,7 +38,7 @@ Apple's hardware encoder, so the laptop stays cool.
 | Person cut-out | [Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting) + Apple Vision | RVM keeps hair and beard edges and is steady frame to frame; the Vision mask stops background objects leaking in |
 | Noise removal (optional) | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) | strong speech enhancement; delay-compensated so lips stay in sync |
 | Loudness | ffmpeg | -14 LUFS stereo, true peak under -1.5 dBFS |
-| Composition and render | [HyperFrames](https://github.com/heygen-com/hyperframes) | HTML + GSAP compositions rendered locally to MP4 |
+| Composition and render | [HyperFrames](https://github.com/heygen-com/hyperframes) | HTML + GSAP compositions rendered locally to MP4; every caption and card stays editable in the HyperFrames Studio preview |
 
 Everything runs on your Mac. Nothing is uploaded.
 
@@ -48,7 +48,9 @@ Everything runs on your Mac. Nothing is uploaded.
 - Claude Code (desktop app Code tab, CLI or IDE extension)
 - ffmpeg with libvpx (`brew install ffmpeg`), Node.js 22+, Xcode command line tools
   (`xcode-select --install`), Python 3.10+
-- HyperFrames skills (setup prints the install command if they are missing)
+- HyperFrames 0.8.200 or later and its four core skills (`hyperframes`, `hyperframes-cli`,
+  `hyperframes-registry`, `media-use`); setup prints the install command if they are missing
+  and flags retired HyperFrames skills to remove
 
 ## Install
 
@@ -86,7 +88,7 @@ scripts/
   matte.py                  cut-out (RVM + Vision hybrid) and blurred background
   person_matte.swift        Apple Vision person mask
   voice.py                  noise removal (optional) and loudness
-  captions.py               caption chunks -> HyperFrames clips + GSAP
+  captions.py               caption chunks -> HyperFrames captions scene
   refs.py                   measure reference videos
   frames.py                 stills and contact sheets
   qa.py                     draft checks

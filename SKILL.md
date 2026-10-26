@@ -1,6 +1,6 @@
 ---
 name: talking-head-edit
-description: Edits a raw talking-head recording into a finished short-form video entirely inside Claude Code, with no editing app. Learns the creator's style from their own finished videos and saves it as rules; trims retakes, false starts, fillers and pauses from a local word-timed transcript checked against the audio (cut list approved first, low-res preview, final cut from the original); syncs a separately recorded audio file; cleans and levels the voice; builds a line-by-line storyboard from real stills for approval; takes editor-style notes over several rounds; cuts the person out of every frame with a video matting model; builds motion graphics, captions, zooms and sound with HyperFrames; renders, checks frames and loudness, and writes every correction back into the style rules so the next video starts where this one ended. Use whenever the user wants to edit, cut, trim, caption, storyboard or add motion graphics to a talking-head, vlog, face-cam, reel, short or TikTok recording of themselves, wants retakes or pauses removed, wants their editing style learned, or mentions editing with Claude, HyperFrames, or a raw clip they recorded. Prefer this over general video or caption skills (including HyperFrames' talking-head-recut and embedded-captions) when the job is editing the user's own recording end to end; it uses them as tools inside this workflow. Not for generating video from nothing.
+description: Edits a raw talking-head recording into a finished short-form video entirely inside Claude Code, with no editing app. Learns the creator's style from their own finished videos and saves it as rules; trims retakes, false starts, fillers and pauses from a local word-timed transcript checked against the audio (cut list approved first, low-res preview, final cut from the original); syncs a separately recorded audio file; cleans and levels the voice; builds a line-by-line storyboard from real stills for approval; takes editor-style notes over several rounds; cuts the person out of every frame with a video matting model; builds motion graphics, captions, zooms and sound with HyperFrames; renders, checks frames and loudness, and writes every correction back into the style rules so the next video starts where this one ended. Use whenever the user wants to edit, cut, trim, caption, storyboard or add motion graphics to a talking-head, vlog, face-cam, reel, short or TikTok recording of themselves, wants retakes or pauses removed, wants their editing style learned, or mentions editing with Claude, HyperFrames, or a raw clip they recorded. Prefer this over general video or caption skills (including the HyperFrames skills) when the job is editing the user's own recording end to end; it uses them as tools inside this workflow. Not for generating video from nothing.
 ---
 
 # Talking-head edit
@@ -63,7 +63,8 @@ The user opens one folder in Claude Code. Expected input, then what this skill c
     refs/     per-video hook.jpg, sheet.jpg, stats.json, summary.md           (step 1)
     storyboard/  words.json, transcript.txt, stills/, storyboard.md/.html     (step 3)
     layers/   matte.mp4, cutout.webm, background.mp4                         (step 5)
-    comp/     the HyperFrames project, captions.*, voice.wav                 (step 5)
+    comp/     the HyperFrames project: index.html, compositions/ (captions and
+              graphics scenes), assets/ (layers, voice.wav), captions.json   (step 5)
     qa/       qa.txt, first.jpg, sheet.jpg                                   (step 5)
     drafts/   draft-01.mp4, draft-02.mp4 ...
 ```
@@ -80,7 +81,7 @@ Measured on an Apple M4 laptop at the default low priority, for a 13-17 s clip:
 | retakes.py, captions.py, voice.py | under 1 s each | |
 | cut.py --preview / --final | 4 s / 6 s | 2-3x faster than real time |
 | matte.py, hybrid engine | 73 s | ~5.5x slower than real time |
-| HyperFrames render, `-q draft -w 2` | 20-26 s | ~1.6-2x slower than real time; heavy 3D slower |
+| HyperFrames render, `--quality draft --workers 2` | 20-26 s | ~1.6-2x slower than real time; heavy 3D slower |
 
 Record each video's real render time in the style file.
 
@@ -101,26 +102,34 @@ AVFoundation HDR->SDR tone mapping, since many ffmpeg builds lack zscale), and w
 `--with-denoise` downloads DeepFilterNet's official `deep-filter` binary (checksum-verified).
 Tell the user what it installed.
 
-If it reports HyperFrames skills missing, ask before installing them (HeyGen's open-source
-HyperFrames, Apache 2.0, renders locally with Chrome + FFmpeg). Install as skills, not also as
-a plugin (both at once loads every HyperFrames skill twice), and only the ones this workflow
-uses, since the others claim general "make a video" requests:
+If it reports HyperFrames skills missing or out of date, ask before installing them (HeyGen's
+open-source HyperFrames, Apache 2.0, renders locally with Chrome + FFmpeg). HyperFrames now
+ships four core skills; install those as skills, not also as a plugin (both at once loads every
+HyperFrames skill twice):
 
 ```bash
 cd /tmp && npx -y skills@latest add heygen-com/hyperframes -g -a claude-code -y \
-  -s hyperframes -s hyperframes-core -s hyperframes-cli -s hyperframes-animation \
-  -s hyperframes-audio -s hyperframes-keyframes -s embedded-captions -s talking-head-recut
+  -s hyperframes -s hyperframes-cli -s hyperframes-registry -s media-use
 ```
 
-New skills load in the next session. The CLI runs through `npx -y hyperframes` (no install).
-Always `export HYPERFRAMES_SKIP_SKILLS=1` before `hyperframes init`, otherwise init re-checks
-GitHub and may install the full skill set.
+If setup lists **retired** HyperFrames skills (`hyperframes-core`, `hyperframes-animation`,
+`hyperframes-audio`, `hyperframes-keyframes`, `embedded-captions`, `talking-head-recut`, ...),
+they are from before HyperFrames merged them into `hyperframes`; they teach old syntax and
+claim video requests. Ask, then remove the ones it lists:
+`cd /tmp && npx -y skills@latest remove -g -y -s <name> -s <name> ...`.
+
+New skills load in the next session. The CLI runs through `npx -y hyperframes` (no install);
+`init` pins its version in the project's `package.json`. Always
+`export HYPERFRAMES_SKIP_SKILLS=1` before `hyperframes init`, otherwise init installs the core
+skills when it finds them missing.
 
 This skill drives the order of work; the HyperFrames skills are the authority on syntax:
-`hyperframes-core` (composition contract, read before writing HTML), `hyperframes-animation`
-and `hyperframes-keyframes` (motion, punch-ins), `hyperframes-audio` (SFX/music mix, ducking),
-`embedded-captions` (caption styles), `talking-head-recut` (lower-thirds, callouts, side panels).
-Read `references/hyperframes-layers.md` for how this skill stacks the layers.
+`hyperframes` (the contract in its SKILL.md, read before writing HTML; `references/format.md`
+for scenes and media, `captions.md`, `overlays.md` for cards over a talking head, `motion.md`
+for eases and punch-ins, `types/vertical.md` for 9:16), `hyperframes-cli` (check, snapshot,
+preview, render, timeline, history), `media-use` (`references/mixing.md` for SFX/music fades
+and ducking), `hyperframes-registry` (search it before hand-building a named effect or caption
+style). Read `references/hyperframes-layers.md` for how this skill stacks the layers.
 
 ### 1. Learn the style
 
@@ -267,16 +276,20 @@ On "approved, edit it":
    ```bash
    $PY $S/captions.py edit/storyboard/words.json --out edit/comp --fix "Misheard=Right"
    ```
-   It prints every caption with its highlighted word in brackets. Match the style file
-   (words per caption via `--max-words`, case, highlight), edit `captions.json` where the
+   It writes the captions scene `edit/comp/compositions/captions.html` and prints every
+   caption with its highlighted word in brackets, then the host line to mount it in
+   `index.html`. Match the style file (words per caption via `--max-words`, case, highlight;
+   fonts and colours in the scene's `<style>` block), edit `captions.json` where the
    storyboard differs (regroup, move a highlight, `"skip": true` under a name card), and
-   re-render it with `$PY $S/captions.py edit/comp/captions.json --out edit/comp`.
+   re-render it with `$PY $S/captions.py edit/comp/captions.json --out edit/comp` (the
+   `<style>` block is kept).
 2. Build the HyperFrames composition in `edit/comp/` following `references/hyperframes-layers.md`
-   and `hyperframes-core`. Use the style file's fonts, colours, caption rules and zoom habits.
-   Every `<video>` gets `muted data-volume="0"`; the voice is the one `<audio>`.
-   Lint (0 errors; the `nested_structure_needs_subcomposition` and `timeline_track_too_dense`
-   warnings only affect Studio's timeline view and are fine here). Then check the layout with
-   snapshots at the moment each graphic is fully in and mid-motion, before rendering:
+   and the `hyperframes` skill. Use the style file's fonts, colours, caption rules and zoom
+   habits. Every `<video>` gets `muted`; the voice is the one `<audio>`.
+   Run `npx -y hyperframes check --json` and fix every error (the `timeline_track_too_dense`
+   warning on the captions scene is expected: HyperFrames keeps every caption in one scene).
+   Then check the layout with snapshots at the moment each graphic is fully in and
+   mid-motion, before rendering:
    ```bash
    npx -y hyperframes snapshot . --at 0.2,5.6,9.5 --no-end --describe false -o ../qa/snap
    ```
@@ -294,13 +307,21 @@ On "approved, edit it":
    If the background is sharp when it should be blurred, or the graphics behind the speaker
    are missing, the cut-out lost its alpha: check the layers for HDR and the render log for
    "HDR auto-promotion"; it must say "No HDR sources detected". If loudness is ~3 dB over
-   target, the voice was mono or a video was not at `data-volume="0"`. Also check: the face is
+   target, the voice was mono or a video was not `muted`. Also check: the face is
    never covered, captions are readable and spelled right, no black edges, the first frame is
    the video itself (not black, not a title card unless the style says so). Fix and re-render
    anything that fails.
 4. Send the draft with: what you checked, anything you know is still wrong, and the reminder
-   that you cannot watch motion or hear the mix.
-5. Notes → re-render (step 4 loop) until the user approves.
+   that you cannot watch motion or hear the mix. Also start the HyperFrames preview
+   (`npx -y hyperframes preview --background` in `edit/comp`), check the URL answers, and give
+   the project URL (`http://localhost:<port>/#project/comp`): the user can scrub the edit
+   there and change any caption, card or timing by hand. Stop it with `preview --stop` when
+   the edit is done.
+5. Notes → re-render (step 4 loop) until the user approves. If the user edited in the
+   preview, their changes are already in the files: re-read what you are about to change
+   (`npx -y hyperframes history` lists the recent changes), build on their edits and never
+   overwrite them. Re-running captions.py rewrites the captions, so carry their caption
+   edits into `captions.json` first.
 6. **Learn.** Write every correction from this video into the style file (Corrections,
    dated), promote repeated corrections into the main rules, and record the real render
    time. Tell the user in two or three lines what the next video will do differently.

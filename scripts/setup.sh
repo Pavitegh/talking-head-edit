@@ -95,8 +95,23 @@ else
   say deep-filter "not installed (optional: setup.sh --with-denoise)"
 fi
 
-if [ -f "$HOME/.claude/skills/hyperframes-core/SKILL.md" ] || [ -f "$HOME/.agents/skills/hyperframes-core/SKILL.md" ]; then
+# HyperFrames 0.8.200+ ships four core skills; the new `hyperframes` has references/captions.md.
+has_skill() { [ -f "$HOME/.claude/skills/$1" ] || [ -f "$HOME/.agents/skills/$1" ]; }
+MISSING=""
+has_skill hyperframes/references/captions.md || MISSING="$MISSING hyperframes"
+for s in hyperframes-cli hyperframes-registry media-use; do
+  has_skill "$s/SKILL.md" || MISSING="$MISSING $s"
+done
+if [ -z "$MISSING" ]; then
   say hyperframes "ok (skills installed, CLI $(cd /tmp && HYPERFRAMES_SKIP_SKILLS=1 npx -y hyperframes --version 2>/dev/null | tail -1))"
 else
-  say hyperframes "skills not installed -> see SKILL.md step 0"
+  say hyperframes "missing or out of date:$MISSING -> see SKILL.md step 0"
 fi
+RETIRED=""
+for s in hyperframes-core hyperframes-animation hyperframes-audio hyperframes-keyframes \
+         hyperframes-creative hyperframes-studio embedded-captions talking-head-recut \
+         general-video motion-graphics faceless-explainer music-to-video pr-to-video \
+         product-launch-video; do
+  has_skill "$s/SKILL.md" && RETIRED="$RETIRED $s"
+done
+[ -z "$RETIRED" ] || say hf-retired "old HyperFrames skills still installed:$RETIRED -> see SKILL.md step 0"

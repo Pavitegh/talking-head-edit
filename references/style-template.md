@@ -41,4 +41,4 @@ Rules marked (guess) have not been confirmed by the user yet.
 <!-- YYYY-MM-DD, video: note -> rule. Promote a correction to the rules above once it repeats. -->
 
 ## Render notes
-- HyperFrames render time on this machine: <x real time>. Settings that worked: <...>.
+- HyperFrames render time on this machine: <x real time> (CLI <version>). Settings that worked: <...>.
